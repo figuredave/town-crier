@@ -1,5 +1,7 @@
 # TOWN CRIER — one announcement, every platform, at a human pace
 
+*Technical name: Cross-platform syndication with per-channel rate limiting.*
+
 ![Town Crier](town-crier.png)
 
 
