@@ -41,12 +41,22 @@ from datetime import datetime, timedelta
 
 
 def split_announcement(text):
-    lines = [ln.rstrip() for ln in text.strip().splitlines() if ln.strip()]
+    lines = [line.rstrip() for line in text.strip().splitlines()
+             if line.strip()]
     tags = []
-    if lines and all(w.startswith("#") for w in lines[-1].split()):
+    if lines and all(word.startswith("#") for word in lines[-1].split()):
         tags = lines[-1].split()
         lines = lines[:-1]
     return " ".join(lines), tags
+
+
+def not_run(reason):
+    """The NOT-RUN report: header, the reason, the RESULT line.
+    Returns the NOT-RUN exit code."""
+    print("TOWN CRIER - one announcement, every platform")
+    print("NOT-RUN: %s" % reason)
+    print("RESULT: NOT-RUN - a checker measuring nothing proves nothing")
+    return 2
 
 
 def fit(body, tags, max_chars, max_tags):
@@ -89,24 +99,18 @@ def main(argv):
         raw = open(args[0]).read()
         targets = json.load(open(args[1]))
     except Exception as exc:
-        print("TOWN CRIER - one announcement, every platform")
-        print("NOT-RUN: could not read the announcement or the targets (%s)"
-              % exc)
-        print("RESULT: NOT-RUN - a checker measuring nothing proves nothing")
-        return 2
+        return not_run("could not read the announcement or the targets "
+                       "(%s)" % exc)
     body, tags = split_announcement(raw)
     if not body or not targets:
-        print("TOWN CRIER - one announcement, every platform")
-        print("NOT-RUN: the announcement is empty, or there are no targets")
-        print("RESULT: NOT-RUN - a checker measuring nothing proves nothing")
-        return 2
+        return not_run("the announcement is empty, or there are no targets")
     when = datetime.strptime("2026-01-05 " + start_s, "%Y-%m-%d %H:%M")
     print("TOWN CRIER - one announcement, every platform, human pace")
     sheet = ["# CRIER SHEET", ""]
     failed = 0
     for name, rules in targets.items():
-        text, used, cut = fit(body, tags, rules.get("max_chars"),
-                              rules.get("max_hashtags"))
+        text, used, cut = fit(
+            body, tags, rules.get("max_chars"), rules.get("max_hashtags"))
         stamp = when.strftime("%H:%M")
         if text is None:
             failed += 1
