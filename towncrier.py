@@ -77,34 +77,89 @@ def fit(body, tags, max_chars, max_tags):
     return text, use_tags, cut
 
 
+def usage():
+    print("usage: towncrier.py ANNOUNCEMENT.txt TARGETS.json "
+          "[--start HH:MM] [--gap MINUTES] [--out SHEET.md]")
+    return 2
+
+
+def targets_problem(targets):
+    """Name the first thing wrong with the targets sheet, or None.
+    The sheet is user-supplied input: a bad cap must read as a named
+    problem, never as a crash or a silently wrong fit."""
+    if not isinstance(targets, dict):
+        return "the targets file does not hold a targets object"
+    for name, rules in targets.items():
+        if not isinstance(rules, dict):
+            return "target %r has rules that are not an object" % name
+        for key in ("max_chars", "max_hashtags"):
+            value = rules.get(key)
+            if value is not None and (not isinstance(value, int)
+                                     or isinstance(value, bool) or value < 0):
+                return ("target %r has a %s of %r - caps are whole "
+                        "numbers, 0 or more" % (name, key, value))
+    return None
+
+
+def flag_value(args, flag):
+    """Remove a flag and its value from args and return the value -
+    None when the flag is absent; ValueError when it has no value."""
+    if flag not in args:
+        return None
+    i = args.index(flag)
+    if i + 1 >= len(args):
+        raise ValueError("%s needs a value" % flag)
+    value = args[i + 1]
+    del args[i:i + 2]
+    return value
+
+
 def main(argv):
     args = list(argv[1:])
     start_s, gap, out_path = "09:00", 20, None
-    for flag in ("--start", "--gap", "--out"):
-        if flag in args:
-            i = args.index(flag)
-            val = args[i + 1]
-            if flag == "--start":
-                start_s = val
-            elif flag == "--gap":
-                gap = int(val)
-            else:
-                out_path = val
-            del args[i:i + 2]
+    try:
+        start_value = flag_value(args, "--start")
+        gap_value = flag_value(args, "--gap")
+        out_path = flag_value(args, "--out")
+    except ValueError as exc:
+        print(exc)
+        return usage()
+    if start_value is not None:
+        start_s = start_value
+    if gap_value is not None:
+        try:
+            gap = int(gap_value)
+        except ValueError:
+            print("--gap must be a whole number of minutes, not %r"
+                  % gap_value)
+            return usage()
+        if gap < 0:
+            print("--gap cannot be negative - a timetable does not "
+                  "run backwards")
+            return usage()
     if len(args) != 2:
-        print("usage: towncrier.py ANNOUNCEMENT.txt TARGETS.json "
-              "[--start HH:MM] [--gap MINUTES] [--out SHEET.md]")
-        return 2
+        return usage()
+    try:
+        step = timedelta(minutes=gap)
+    except OverflowError:
+        print("--gap of %d minutes is beyond any timetable" % gap)
+        return usage()
     try:
         raw = open(args[0]).read()
         targets = json.load(open(args[1]))
     except Exception as exc:
         return not_run("could not read the announcement or the targets "
                        "(%s)" % exc)
+    problem = targets_problem(targets)
+    if problem:
+        return not_run(problem)
     body, tags = split_announcement(raw)
     if not body or not targets:
         return not_run("the announcement is empty, or there are no targets")
-    when = datetime.strptime("2026-01-05 " + start_s, "%Y-%m-%d %H:%M")
+    try:
+        when = datetime.strptime("2026-01-05 " + start_s, "%Y-%m-%d %H:%M")
+    except ValueError:
+        return not_run("the start time %r is not an HH:MM time" % start_s)
     print("TOWN CRIER - one announcement, every platform, human pace")
     sheet = ["# CRIER SHEET", ""]
     failed = 0
@@ -124,9 +179,14 @@ def main(argv):
             print("%s  %-14s ready, %d characters%s"
                   % (stamp, name, len(text), note))
             sheet += ["## %s - %s" % (stamp, name), "", text, ""]
-        when += timedelta(minutes=gap)
+        when += step
     if out_path:
-        open(out_path, "w").write("\n".join(sheet))
+        try:
+            open(out_path, "w").write("\n".join(sheet))
+        except OSError as exc:
+            print("could not write the crier sheet to %s (%s)"
+                  % (out_path, exc))
+            return 2
         print("crier sheet written to %s (nothing was posted)" % out_path)
     if failed:
         print("RESULT: %d target(s) cannot take this announcement at all"
